@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kafka Dashboard & Partition Metrics</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 30px; background-color: #f4f6f9; }
+    .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+    button { background: #007bff; color: white; border: none; padding: 10px 15px; border-radius: 4px; cursor: pointer; }
+    button:hover { background: #0056b3; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+    th { background: #e9ecef; }
+  </style>
+  <!-- Socket.IO & Chart.js CDNs -->
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+<div class="card">
+  <h3>3. Consumer Controls (Fault Tolerance Demo)</h3>
+  <button id="pauseBtn" onclick="socket.emit('pause-consumer')">⏸️ Pause Consumer</button>
+  <button id="resumeBtn" onclick="socket.emit('resume-consumer')">▶️ Resume Consumer</button>
+  <span id="statusLabel" style="margin-left: 15px; font-weight: bold; color: green;">Status: ACTIVE</span>
+</div>
+  <h1>⚡ Kafka Real-Time Partition Metrics</h1>
+
+  <div class="card">
+    <h3>1. Producer Simulator</h3>
+    <button onclick="sendClickEvent('Buy Button')">Click "Buy Button"</button>
+    <button onclick="sendClickEvent('Like Post')">Click "Like Post"</button>
+    <button onclick="sendClickEvent('Share Video')">Click "Share Video"</button>
+    <button onclick="sendClickEvent('Subscribe Video')">Click "Subscribe Video"</button>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Partition Load Distribution</h3>
+      <canvas id="partitionChart" width="400" height="250"></canvas>
+    </div>
+
+    <div class="card">
+      <h3>Latest Consumed Events</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Partition</th>
+            <th>Key</th>
+            <th>Offset</th>
+          </tr>
+        </thead>
+        <tbody id="events-list"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+
+    // Track counts per partition: { 0: count, 1: count, 2: count }
+    const partitionCounts = { 0: 0, 1: 0, 2: 0 };
+
+    // Initialize Chart.js Bar Chart
+    const ctx = document.getElementById('partitionChart').getContext('2d');
+    const partitionChart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: ['Partition 0', 'Partition 1', 'Partition 2'],
+        datasets: [{
+          label: 'Messages Processed',
+          data: [0, 0, 0],
+          backgroundColor: ['#36A2EB', '#FF6384', '#FFCE56']
+        }]
+      },
+      options: {
+        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+      }
+    });
+
+    function sendClickEvent(actionName) {
+      socket.emit('produce-kafka-event', {
+        action: actionName,
+        timestamp: new Date().toLocaleTimeString(),
+        userId: Math.floor(Math.random() * 1000)
+      });
+    }
+
+    socket.on('kafka-event-received', (event) => {
+      // 1. Update Chart Metrics
+      if (partitionCounts[event.partition] !== undefined) {
+        partitionCounts[event.partition]++;
+        partitionChart.data.datasets[0].data = [
+          partitionCounts[0],
+          partitionCounts[1],
+          partitionCounts[2]
+        ];
+        partitionChart.update();
+      }
+
+      // 2. Update Table Rows
+      const tbody = document.getElementById('events-list');
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td><b>Partition ${event.partition}</b></td>
+        <td><code>${event.key}</code></td>
+        <td>${event.offset}</td>
+      `;
+      tbody.prepend(row);
+      if (tbody.children.length > 8) tbody.removeChild(tbody.lastChild); // Keep table clean
+    });
+
+    socket.on('consumer-status', (status) => {
+    const label = document.getElementById('statusLabel');
+    if (status.paused) {
+      label.innerText = 'Status: PAUSED (Messages queuing on Kafka)';
+      label.style.color = 'red';
+    } else {
+      label.innerText = 'Status: ACTIVE (Reading offset stream)';
+      label.style.color = 'green';
+    }
+  });
+  </script>
+</body>
+</html>
